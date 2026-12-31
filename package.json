@@ -1,0 +1,10 @@
+{
+  "name": "webcam-teleprompter",
+  "productName": "Teleprompter",
+  "version": "1.0.0",
+  "description": "A see-through teleprompter that sits under your webcam and follows your voice. Works offline.",
+  "main": "main.js",
+  "private": true,
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "45.8.3" }
+}

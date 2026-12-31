@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Webcam teleprompter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* One dark palette: it is glass over whatever is behind it. color-scheme stays off the root, or the see-through window turns opaque. */
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url(font.woff2) format("woff2");font-weight:200 800}
+:root{--glass:13 14 17;--ink:#fff;--soft:#c9ccd3;--live:#ff4d3d;--line:rgb(255 255 255/.16);--tint:.55;--size:40px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{color-scheme:dark;color:var(--ink);user-select:none;font:16px/1.4 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{flex:none;height:36px;padding:0 12px;border:0;border-radius:9px;background:rgb(255 255 255/.13);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;-webkit-app-region:no-drag}
+button:hover{background:rgb(255 255 255/.24)}
+button[aria-pressed=true]{background:#fff;color:#111}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+svg{width:18px;height:18px;fill:currentColor;flex:none}
+input[type=range]{appearance:none;width:100%;height:36px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgb(255 255 255/.4)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #000a}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgb(255 255 255/.4)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#card{position:relative;height:100%;overflow:hidden;border-radius:12px;background:rgb(var(--glass)/1)}
+.float #card{background:rgb(var(--glass)/var(--tint))}
+.bar{position:absolute;left:0;right:0;z-index:2;display:flex;align-items:center;gap:8px;padding:6px 8px;transition:opacity .25s}
+#top{top:0;height:44px}
+#top{-webkit-app-region:drag}
+.playing:not(.awake) #top{-webkit-app-region:no-drag}
+.win{width:30px;height:30px;padding:0;justify-content:center;border-radius:50%}
+.win svg{width:16px;height:16px}
+#close:hover{background:var(--live);color:#14090a}
+#float[aria-pressed=true]{background:rgb(255 255 255/.13);color:#fff}
+#float[aria-pressed=true]:hover{background:rgb(255 255 255/.24)}
+#grip{width:44px;height:5px;border-radius:3px;background:#fff;opacity:0;position:absolute;left:50%;top:6px;margin-left:-22px;box-shadow:0 0 3px #000;transition:opacity .25s}
+.playing:not(.awake) #grip{opacity:.6}
+#state{font-size:14px;padding-left:6px;margin-right:auto;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000}
+#dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#8b9099;margin-right:7px;transition:box-shadow .1s}
+.playing #dot{background:var(--live)}
+#view{position:absolute;inset:44px 0 52px;overflow:hidden;touch-action:none;-webkit-mask:linear-gradient(transparent,#000 9%,#000 84%,transparent);mask:linear-gradient(transparent,#000 9%,#000 84%,transparent)}
+#text{position:absolute;top:0;left:0;right:0;padding:0 26px 0 40px;font-size:var(--size);line-height:1.28;font-weight:650;will-change:transform;text-shadow:0 1px 2px #000,0 0 10px rgb(0 0 0/.75);overflow-wrap:break-word}
+#text p{margin:0;min-height:.5em}
+#text p.gap{height:.5em}
+#text i{font-style:normal;transition:opacity .2s}
+#text i.said{opacity:.45}
+#mark{position:absolute;left:12px;width:0;height:0;margin-top:-9px;border:9px solid transparent;border-left:14px solid var(--live);border-right:0;filter:drop-shadow(0 0 2px #000)}
+.playing:not(.awake) .bar{opacity:0}
+.playing:not(.awake) .bar:focus-within:has(:focus-visible){opacity:1}
+.playing:not(.awake) #bottom{pointer-events:none}
+.playing:not(.awake) #view{inset-block:14px 0}
+</style>
+<main id="card">
+  <div id="view" aria-label="Script"><div id="text"></div><div id="mark"></div></div>
+  <div id="grip"></div>
+  <div class="bar" id="top">
+    <button id="close" class="win" aria-label="Close" title="Close the app"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg></button>
+    <button id="hide" class="win" aria-label="Hide" title="Hide the window. Click its Dock icon to bring it back"><svg viewBox="0 0 24 24"><path d="M5 11h14v2.2H5z"/></svg></button>
+    <span id="state" role="status"><i id="dot"></i><span id="stateText">Paused</span></span>
+    <button id="snap" title="Move to the top centre of this screen">Under webcam</button>
+    <button id="float" aria-pressed="false"></button>
+    <button id="edit">Paste script</button>
+  </div>
+
+<style>
+#bottom{bottom:0;height:52px;padding-bottom:8px}
+#play{width:44px;padding:0;justify-content:center;background:var(--live);color:#14090a}
+#play:hover{background:#ff6d60}
+#speedBox{flex:1;display:flex;align-items:center;gap:10px;min-width:90px}
+#speed[hidden]+#speedOut{width:auto}
+#speedOut{flex:none;width:76px;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000}
+#flash{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 18px;border-radius:12px;background:rgb(var(--glass)/.9);font-size:26px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+#flash.on{opacity:1}
+#note{position:absolute;z-index:4;left:8px;right:8px;bottom:58px;display:flex;gap:10px;align-items:center;padding:8px 8px 8px 14px;border-radius:10px;background:#f4f4f2;color:#14151a;font-size:15px;line-height:1.3}
+#note span{flex:1}
+#note button{background:#14151a;color:#fff}
+#more{position:absolute;z-index:3;right:8px;bottom:56px;width:min(360px,calc(100% - 16px));max-height:calc(100% - 64px);overflow:auto;padding:10px 14px;border-radius:12px;background:rgb(24 26 31/.97);font-size:15px}
+#more label{display:grid;grid-template-columns:104px 1fr 48px;align-items:center;gap:8px}
+#more select{grid-column:2/4;width:100%;height:36px;padding:0 8px;border:0;border-radius:8px;background:#3a3e47;color:#fff;text-overflow:ellipsis}
+#meterRow{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:center;height:36px}
+#meter{height:8px;border-radius:4px;background:rgb(255 255 255/.2);overflow:hidden}
+#meter b{display:block;height:100%;width:100%;background:var(--live);transform:scaleX(0);transform-origin:left}
+#more{scrollbar-width:thin;scrollbar-color:rgb(255 255 255/.35) transparent}
+#more output{text-align:right;font-variant-numeric:tabular-nums}
+#more dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0 6px;padding-top:10px;border-top:1px solid var(--line);font-size:14px;color:var(--soft)}
+#more dt{color:#fff;white-space:nowrap}#more dd{margin:0}
+#grab{position:absolute;right:0;bottom:0;width:20px;height:20px;z-index:5;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 55%,rgb(255 255 255/.6) 55% 62%,transparent 62% 74%,rgb(255 255 255/.6) 74% 81%,transparent 81%)}
+@media(max-width:600px){#snap{display:none!important}}
+@media(max-width:520px){#voice span,#restart{display:none}}
+</style>
+  <div class="bar" id="bottom">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4l13 8-13 8z"/></svg></button>
+    <button id="restart" aria-label="Back to the top" title="Back to the top"><svg viewBox="0 0 24 24"><path d="M5 4h14v3H5zM12 9l7 8h-5v4h-4v-4H5z"/></svg></button>
+    <div id="speedBox"><input id="speed" type="range" min="60" max="260" step="5" aria-label="Scroll speed"><span id="speedOut"></span></div>
+    <button id="voice" aria-pressed="false" title="Scroll as you say the words"><svg viewBox="0 0 24 24"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4zM5 11h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11z"/></svg><span>Follow my voice</span></button>
+    <button id="moreBtn" aria-label="Text size and other settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h9v2H3zM18 6h3v2h-3zM13 4h4v6h-4zM3 16h3v2H3zM12 16h9v2h-9zM7 14h4v6H7z"/></svg></button>
+  </div>
+  <section id="more" hidden>
+    <label>Text size<input id="size" type="range" min="22" max="96" step="2"><output id="sizeOut"></output></label>
+    <label id="tintRow">Background<input id="tint" type="range" min="5" max="95" step="5"><output id="tintOut"></output></label>
+    <label id="micRow">Microphone<select id="mic"><option value="">Computer’s default</option></select></label>
+    <div id="meterRow"><span>Mic level</span><div id="meter"><b></b></div></div>
+    <dl id="keys"></dl>
+  </section>
+  <div id="flash" aria-hidden="true"></div>
+  <div id="note" hidden role="alert"><span id="noteText"></span><button id="noteAct" hidden></button><button id="noteX" aria-label="Dismiss">OK</button></div>
+  <div id="grab"></div>
+
+<style>
+#editor{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;background:#15171b}
+#editor header,#editor footer{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 18px}
+#editor header{-webkit-app-region:drag}
+#editor h1{font-size:18px;margin:0 auto 0 0}
+#script{flex:1;resize:none;border:0;padding:14px 18px;background:#0c0d10;font-size:18px;line-height:1.5;outline-offset:-2px;user-select:text}
+#count{margin-right:auto;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+#done{background:var(--live);color:#14090a;font-weight:700}
+</style>
+  <section id="editor" hidden aria-label="Script editor">
+    <header><h1>Your script</h1><button id="clear">Clear</button></header>
+    <textarea id="script" aria-label="Script text" placeholder="Paste or type your script here."></textarea>
+    <footer><span id="count"></span><button id="cancel">Cancel</button><button id="done">Use script</button></footer>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
